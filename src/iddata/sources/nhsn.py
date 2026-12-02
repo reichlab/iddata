@@ -114,8 +114,9 @@ class NHSNDataSource(DataSource):
             inc_colname = "Total Influenza Admissions"
         elif self.disease == Disease.COVID:
             inc_colname = "Total COVID-19 Admissions"
-        # snapshots from 2025-09-10 on include HHS region rows ("Region 1" ... "Region 10"), which have no FIPS code
-        dat = dat[~dat["Geographic aggregation"].str.startswith("Region")]
+        # snapshots from 2025-09-10 on include HHS region rows ("Region 1" ... "Region 10"), which have no FIPS code.
+        # we drop them on purpose, so that output is the same for every as_of. see issue #59 for adding regions
+        dat =dat[~dat["Geographic aggregation"].str.startswith("Region")]
         # get to location codes/FIPS
         dat = (
             dat[["Geographic aggregation", "Week Ending Date", inc_colname]]

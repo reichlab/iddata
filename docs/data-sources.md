@@ -18,7 +18,7 @@ The bucket is publicly readable, so no AWS credentials are needed to use iddata.
 
 | Source | Prefix under `data-raw/` | Contents | Used by | How it is updated |
 |---|---|---|---|---|
-| NHSN | `influenza-nhsn/nhsn-YYYY-MM-DD.csv` | Dated snapshots of NHSN hospital admissions (flu and COVID-19) | `NHSNDataSource` (`as_of >= 2024-11-15`; with the Epidata backend, only `as_of` 2024-11-15 to 2024-11-18) | [`snapshot-nhsn-data.yml`](../.github/workflows/snapshot-nhsn-data.yml), weekly |
+| NHSN | `influenza-nhsn/nhsn-YYYY-MM-DD.csv` | Dated snapshots of NHSN hospital admissions (flu and COVID-19) | `NHSNDataSource` (`as_of >= 2024-11-15`). With `backend=EPIDATA`, used only as a fallback for `as_of` 2024-11-15 to 2024-11-18, since Delphi's NHSN versions start on 2024-11-19 (see [NHSN from Delphi Epidata](#nhsn-from-delphi-epidata)) | [`snapshot-nhsn-data.yml`](../.github/workflows/snapshot-nhsn-data.yml), weekly |
 | NHSN | `influenza-hhs/hhs-YYYY-MM-DD.csv` | Dated snapshots of the older HHS Protect flu hospital admissions data | `NHSNDataSource` (`as_of < 2024-11-15`) | Historical archive; no workflow in this repo writes to it |
 | NSSP | `nssp/nssp-YYYY-MM-DD.csv` | Dated snapshots of NSSP ED visit percentages (flu, COVID-19, RSV) | `NSSPDataSource` | [`snapshot-nssp-data.yml`](../.github/workflows/snapshot-nssp-data.yml), twice weekly |
 | ILINet | `influenza-ilinet/` | `ilinet.csv`, `ilinet_hhs.csv`, `ilinet_state.csv` | `ILINetDataSource` | Static, uploaded by hand |
