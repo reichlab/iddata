@@ -81,7 +81,7 @@ Developers will be using a Python virtual environment that:
 The test suite is split into two kinds of tests:
 
 - `tests/iddata/unit/` — fast tests that use mocked data and make no network calls.
-- `tests/iddata/integration/` — end-to-end tests that load real data from S3, CDC, SEER, and census.gov. Every test in this directory is automatically marked `integration`, and the full set takes a few minutes to run.
+- `tests/iddata/integration/` — end-to-end tests that load real data from S3 and CDC. Every test in this directory is automatically marked `integration`, and the full set takes a few minutes to run.
 
 ```bash
 python -m pytest                      # everything

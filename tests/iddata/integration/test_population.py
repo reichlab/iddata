@@ -1,4 +1,4 @@
-"""Tests for the PopulationData ancillary source. These require network access to SEER and census.gov."""
+"""Tests for the PopulationData ancillary source. These require network access to the project S3 bucket."""
 
 from iddata.ancillary.population import _load_hsa_populations, _load_us_census
 

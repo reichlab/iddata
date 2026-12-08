@@ -1,3 +1,6 @@
+import functools
+import io
+import urllib.request
 from datetime import date
 from itertools import product
 from urllib.parse import urljoin
@@ -9,15 +12,32 @@ import pymmwr
 from iddata.ancillary.base import AncillaryData
 from iddata.constants import S3_DATA_RAW_URL
 
-_SEER_HSA_CROSSWALK_URL = "https://seer.cancer.gov/seerstat/variables/countyattribs/Health.Service.Areas.xls"
-_CENSUS_COUNTY_URL = "https://www2.census.gov/programs-surveys/popest/datasets/2020-2024/counties/totals/co-est2024-alldata.csv"
-_CENSUS_COUNTY_2010_2019_URL = "https://www2.census.gov/programs-surveys/popest/datasets/2010-2019/counties/totals/co-est2019-alldata.csv"
+# Mirrored to S3 from upstream so loads don't depend on government servers being reachable. Originals:
+#   SEER:   https://seer.cancer.gov/seerstat/variables/countyattribs/Health.Service.Areas.xls
+#           (converted to CSV by scripts/convert_seer_hsa_crosswalk.py)
+#   Census: https://www2.census.gov/programs-surveys/popest/datasets/2020-2024/counties/totals/co-est2024-alldata.csv
+#   Census: https://www2.census.gov/programs-surveys/popest/datasets/2010-2019/counties/totals/co-est2019-alldata.csv
+_SEER_HSA_CROSSWALK_URL = urljoin(S3_DATA_RAW_URL, "fips-mappings/seer_hsa_crosswalk.csv")
+_CENSUS_COUNTY_URL = urljoin(S3_DATA_RAW_URL, "us-census/co-est2024-alldata.csv")
+_CENSUS_COUNTY_2010_2019_URL = urljoin(S3_DATA_RAW_URL, "us-census/co-est2019-alldata.csv")
 
 # FIPS codes retired after the crosswalk was last published; maps old code -> list of current replacements
 _STALE_FIPS = {
     "02270": ["02158"],          # Wade Hampton Census Area renamed Kusilvak (2015)
     "02261": ["02063", "02066"], # Valdez-Cordova split into Chugach + Copper River (2019)
 }
+
+
+@functools.lru_cache(maxsize=None)
+def _fetch_bytes(url: str) -> bytes:
+    """Download `url` and return its raw bytes, cached for the life of the process.
+
+    The population source files are static (or updated at most yearly), so caching avoids
+    re-downloading them on every `PopulationData.load()`. Bytes are immutable, so callers
+    parsing them into DataFrames can't corrupt the cache.
+    """
+    with urllib.request.urlopen(url, timeout=60) as resp:
+        return resp.read()
 
 
 def _all_seasons(as_of: date | None = None) -> list[str]:
@@ -38,7 +58,7 @@ def _load_us_census(as_of: date | None = None) -> pd.DataFrame:
     """Load US Census population data (location × season)."""
 
     def _load_one(f):
-        dat = pd.read_csv(f, engine="python", dtype={"STATE": str})
+        dat = pd.read_csv(io.BytesIO(_fetch_bytes(f)), engine="python", dtype={"STATE": str})
         dat = dat.loc[(dat["NAME"] == "United States") | (dat["STATE"] != "00"),
                       (dat.columns == "STATE") | (dat.columns.str.startswith("POPESTIMATE"))]
         dat = dat.melt(id_vars="STATE", var_name="season", value_name="pop")
@@ -52,7 +72,7 @@ def _load_us_census(as_of: date | None = None) -> pd.DataFrame:
              urljoin(S3_DATA_RAW_URL, "us-census/NST-EST2023-ALLDATA.csv")]
     us_pops = pd.concat([_load_one(f) for f in files], axis=0)
 
-    fips_mappings = pd.read_csv(urljoin(S3_DATA_RAW_URL, "fips-mappings/fips_mappings.csv"))
+    fips_mappings = pd.read_csv(io.BytesIO(_fetch_bytes(urljoin(S3_DATA_RAW_URL, "fips-mappings/fips_mappings.csv"))))
     hhs_pops = (
         us_pops.query("location != 'US'")
         .merge(
@@ -88,7 +108,7 @@ def _load_us_census(as_of: date | None = None) -> pd.DataFrame:
 
 def _load_county_pop_long(url: str) -> pd.DataFrame:
     """Fetch a Census county population file and return (fips, year, pop) in long format."""
-    df = pd.read_csv(url, encoding="latin-1", dtype={"STATE": str, "COUNTY": str})
+    df = pd.read_csv(io.BytesIO(_fetch_bytes(url)), encoding="latin-1", dtype={"STATE": str, "COUNTY": str})
     # filter state-level rows + avoid SettingWithCopyWarning with an independent df
     df = df[df["COUNTY"] != "000"].copy()
     # concatenate zero-padded state and county codes to standard 5 digit fips
@@ -101,14 +121,13 @@ def _load_county_pop_long(url: str) -> pd.DataFrame:
 
 def _load_hsa_populations(as_of: date | None = None) -> pd.DataFrame:
     """Load HSA-level population by aggregating Census county data via the NCI SEER crosswalk."""
-    # --- Crosswalk --- (header row is not in a clean, parsable format so we drop it)
-    raw = pd.read_excel(_SEER_HSA_CROSSWALK_URL, sheet_name="HSA (NCI Modified)", header=None, engine="xlrd")
+    # --- Crosswalk --- (CSV converted from SEER's .xls by scripts/convert_seer_hsa_crosswalk.py)
+    raw = pd.read_csv(io.BytesIO(_fetch_bytes(_SEER_HSA_CROSSWALK_URL)), dtype=str)
     crosswalk = (
-        raw.iloc[1:] # remove header row from data
-        .rename(columns={0: "location", 1: "hsa_name", 2: "state_county", 3: "fips"})
-        .assign(# strip whitespace "location" and zero pad "fips"
-            location=lambda x: x["location"].astype(str).str.strip(),
-            fips=lambda x: x["fips"].astype(str).str.zfill(5),
+        raw.rename(columns={"hsa_id": "location"})
+        .assign(# strip whitespace "location" and zero pad "fips" (guards against a hand-edited CSV)
+            location=lambda x: x["location"].str.strip(),
+            fips=lambda x: x["fips"].str.zfill(5),
         )[["location", "fips"]]
         .drop_duplicates()
     )

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `PopulationData` reads the SEER HSA crosswalk and Census county population files from the project S3 bucket instead of `seer.cancer.gov` and `www2.census.gov`, so loads no longer depend on those servers being reachable
+- Population source files are downloaded once per process and cached, instead of on every `PopulationData.load()` (also applies to NHSN rates and FluSurv-NET burden adjustment, which use the same census loader)
+- The SEER HSA crosswalk is stored as CSV (converted from SEER's `.xls` by `scripts/convert_seer_hsa_crosswalk.py`)
+
+### Removed
+- `xlrd` dependency
+
 ## [2.1.0]
 
 ### Added
