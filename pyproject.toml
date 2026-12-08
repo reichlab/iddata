@@ -18,7 +18,6 @@ dependencies = [
     "rich",
     "s3fs",
     "toml",
-    "xlrd",
 ]
 
 [project.optional-dependencies]

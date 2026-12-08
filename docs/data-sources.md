@@ -26,7 +26,9 @@ The bucket is publicly readable, so no AWS credentials are needed to use iddata.
 | FluSurv-NET | `influenza-flusurv/flusurv-rates/` | `old-flusurv-rates.csv`, `flusurv-rates-2022-23.csv` | `FluSurvNetDataSource` | Static, uploaded by hand |
 | FluSurv-NET | `burden-estimates/burden-estimates.csv` | CDC seasonal flu hospitalization burden estimates | `FluSurvNetDataSource(burden_adj=True)` | Static, uploaded by hand |
 | Other | `us-census/` | `nst-est2019-alldata.csv`, `NST-EST2023-ALLDATA.csv` (state and national population estimates) | `PopulationData`, NHSN rates, FluSurv-NET burden adjustment | Static, uploaded by hand |
+| Other | `us-census/` | `co-est2024-alldata.csv`, `co-est2019-alldata.csv` (county population estimates) | `PopulationData` (HSA populations) | Static, mirrored by hand from census.gov (see [below](#mirrored-upstream-files)) |
 | Other | `fips-mappings/fips_mappings.csv` | Location name / abbreviation / FIPS / HHS region crosswalk | Most sources (`utils.load_fips_mappings`) | Static, uploaded by hand |
+| Other | `fips-mappings/seer_hsa_crosswalk.csv` | County FIPS to health service area (HSA) crosswalk | `PopulationData` (HSA populations) | Static, converted from SEER's `.xls` and uploaded by hand (see [below](#mirrored-upstream-files)) |
 
 ## Versioned snapshots and `as_of`
 
@@ -91,16 +93,36 @@ Each run:
 >   `NSSPDataSource` returns missing values for Iowa in those weeks. Its state gap-filling only fills states with no
 >   data in any week, and Iowa has earlier data.
 
-## Data read from outside the bucket
+## Mirrored upstream files
 
-`PopulationData` also builds health service area (HSA) populations from files it downloads directly, not from S3:
+`PopulationData` builds health service area (HSA) populations from files that originally come from government
+servers. They are mirrored to the bucket so that loads don't depend on those servers being reachable:
 
-- US Census county population estimates for
-  [2020–2024](https://www2.census.gov/programs-surveys/popest/datasets/2020-2024/counties/totals/co-est2024-alldata.csv)
-  and [2010–2019](https://www2.census.gov/programs-surveys/popest/datasets/2010-2019/counties/totals/co-est2019-alldata.csv)
-- The NCI SEER [county-to-HSA crosswalk](https://seer.cancer.gov/seerstat/variables/countyattribs/Health.Service.Areas.xls)
+| S3 key under `data-raw/` | Upstream source |
+|---|---|
+| `us-census/co-est2024-alldata.csv` | [Census county estimates, 2020–2024](https://www2.census.gov/programs-surveys/popest/datasets/2020-2024/counties/totals/co-est2024-alldata.csv) (copied as is) |
+| `us-census/co-est2019-alldata.csv` | [Census county estimates, 2010–2019](https://www2.census.gov/programs-surveys/popest/datasets/2010-2019/counties/totals/co-est2019-alldata.csv) (copied as is) |
+| `fips-mappings/seer_hsa_crosswalk.csv` | NCI SEER [county-to-HSA crosswalk](https://seer.cancer.gov/seerstat/variables/countyattribs/Health.Service.Areas.xls), converted to CSV |
 
-If those URLs change or go offline, `PopulationData` will fail even though the bucket is fine.
+The SEER file is an Excel workbook. [`scripts/convert_seer_hsa_crosswalk.py`](../scripts/convert_seer_hsa_crosswalk.py)
+keeps only its "HSA (NCI Modified)" sheet, names the columns (`hsa_id`, `hsa_name`, `state_county`, `fips`), and
+zero-pads FIPS codes. It doesn't change any data: fixes such as replacing retired FIPS codes happen in
+`_load_hsa_populations`. Don't edit the CSV in Excel, which strips the leading zeros from FIPS codes.
+
+To refresh these files, for example when Census publishes a new county vintage:
+
+```bash
+uv run scripts/convert_seer_hsa_crosswalk.py seer_hsa_crosswalk.csv
+aws s3 cp seer_hsa_crosswalk.csv s3://infectious-disease-data/data-raw/fips-mappings/seer_hsa_crosswalk.csv
+curl -fSL -o co-est2024-alldata.csv "https://www2.census.gov/programs-surveys/popest/datasets/2020-2024/counties/totals/co-est2024-alldata.csv"
+aws s3 cp co-est2024-alldata.csv s3://infectious-disease-data/data-raw/us-census/co-est2024-alldata.csv
+```
+
+A new Census vintage has a new file name, so also update the matching URL constant in
+[`src/iddata/ancillary/population.py`](../src/iddata/ancillary/population.py).
+
+Population files are downloaded once per process and cached in memory, so repeated `PopulationData.load()` calls
+don't download them again.
 
 ### Scenario Modeling Hub projections
 

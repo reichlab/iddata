@@ -106,7 +106,5 @@ virtualenv==20.26.1
     # via pre-commit
 wrapt==1.16.0
     # via aiobotocore
-xlrd==2.0.2
-    # via iddata (pyproject.toml)
 yarl==1.17.1
     # via aiohttp
